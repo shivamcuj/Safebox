@@ -125,7 +125,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "if('serviceWorker' in navigator && !window.Capacitor && !window.androidBridge){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})});}",
+              "if('serviceWorker' in navigator && !window.Capacitor && !window.androidBridge && !window.SafeboxAndroid){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})});}",
           }}
         />
       </body>

@@ -85,12 +85,12 @@ export function Vault() {
     if (!json) return;
     const filename = `safebox-backup-${new Date().toISOString().slice(0, 10)}.json`;
     try {
-      const saved = await saveBackupFile(filename, json);
-      if (saved) {
-        toast.success("Encrypted backup saved");
+      const res = await saveBackupFile(filename, json);
+      if (res.saved) {
+        toast.success(res.filename ? `Backup saved as ${res.filename}` : "Encrypted backup saved");
       }
-    } catch {
-      toast.error("Could not export backup");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export backup");
     }
   };
 
