@@ -12,6 +12,27 @@ import {
 
 const STORAGE_KEY = "vaultkeep:v1";
 const AUDIT_KEY = "vaultkeep:audit:v1";
+const LAST_EXPORT_KEY = "vaultkeep:last_export:v1";
+const BACKUP_SNOOZE_KEY = "vaultkeep:backup_snooze:v1";
+export const BACKUP_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+const BACKUP_REMINDER_SNOOZE_MS = 24 * 60 * 60 * 1000;
+
+function readTimestamp(storageKey: string): number | null {
+  if (typeof localStorage === "undefined") return null;
+  const raw = localStorage.getItem(storageKey);
+  if (!raw) return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function writeTimestamp(storageKey: string, ts: number | null) {
+  if (typeof localStorage === "undefined") return;
+  if (ts === null) {
+    localStorage.removeItem(storageKey);
+  } else {
+    localStorage.setItem(storageKey, String(ts));
+  }
+}
 
 export interface VaultEntry {
   id: string;
@@ -81,6 +102,8 @@ interface VaultState {
   salt: Uint8Array | null;
   data: VaultData;
   audit: AuditEvent[];
+  lastExportAt: number | null;
+  backupReminderSnoozedUntil: number | null;
   refresh: () => void;
   createVault: (masterPassword: string) => Promise<void>;
   startNewVault: (masterPassword: string) => Promise<void>;
@@ -91,6 +114,8 @@ interface VaultState {
   updateEntry: (id: string, patch: Partial<VaultEntry>) => Promise<void>;
   deleteEntry: (id: string) => Promise<void>;
   exportVault: () => string;
+  recordExport: () => void;
+  snoozeBackupReminder: () => void;
   importVault: (json: string, masterPassword: string) => Promise<"ok" | "invalid_file" | "wrong_password">;
   changeMasterPassword: (current: string, next: string) => Promise<boolean>;
 }
@@ -102,6 +127,8 @@ export const useVault = create<VaultState>((set, get) => ({
   salt: null,
   data: { entries: [] },
   audit: [],
+  lastExportAt: readTimestamp(LAST_EXPORT_KEY),
+  backupReminderSnoozedUntil: readTimestamp(BACKUP_SNOOZE_KEY),
   refresh: () => set({ audit: loadAudit() }),
   createVault: async (pw) => {
     const salt = newSalt();
@@ -116,7 +143,10 @@ export const useVault = create<VaultState>((set, get) => ({
     if (typeof localStorage !== "undefined") {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(AUDIT_KEY);
+      localStorage.removeItem(LAST_EXPORT_KEY);
+      localStorage.removeItem(BACKUP_SNOOZE_KEY);
     }
+    set({ lastExportAt: null, backupReminderSnoozedUntil: null });
     await get().createVault(pw);
   },
   unlock: async (pw) => {
@@ -172,9 +202,23 @@ export const useVault = create<VaultState>((set, get) => ({
   exportVault: () => {
     const blob = loadBlob();
     if (!blob) return "";
-    pushAudit({ type: "vault_exported" });
-    set({ audit: loadAudit() });
     return JSON.stringify(blob, null, 2);
+  },
+  recordExport: () => {
+    const now = Date.now();
+    writeTimestamp(LAST_EXPORT_KEY, now);
+    writeTimestamp(BACKUP_SNOOZE_KEY, null);
+    pushAudit({ type: "vault_exported" });
+    set({
+      lastExportAt: now,
+      backupReminderSnoozedUntil: null,
+      audit: loadAudit(),
+    });
+  },
+  snoozeBackupReminder: () => {
+    const until = Date.now() + BACKUP_REMINDER_SNOOZE_MS;
+    writeTimestamp(BACKUP_SNOOZE_KEY, until);
+    set({ backupReminderSnoozedUntil: until });
   },
   importVault: async (json, pw) => {
     let blob: EncryptedBlob;

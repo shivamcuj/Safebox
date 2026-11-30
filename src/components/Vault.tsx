@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { useVault, copyWithAutoClear, type VaultEntry } from "@/lib/vault";
+import { useEffect, useMemo, useState } from "react";
+import { useVault, copyWithAutoClear, BACKUP_STALE_MS, type VaultEntry } from "@/lib/vault";
 import { saveBackupFile } from "@/lib/native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,8 @@ import {
   ArrowUpDown,
   KeyRound,
   CircleHelp,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 import { EntryForm } from "./EntryForm";
 import { AuditDialog } from "./AuditDialog";
@@ -34,8 +36,69 @@ import { toast } from "sonner";
 
 type SortKey = "site" | "updated" | "created";
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+function formatLastExport(lastExportAt: number | null, now: number): string {
+  if (lastExportAt === null) return "No backup yet";
+  const elapsed = Math.max(0, now - lastExportAt);
+  if (elapsed < MINUTE_MS) return "Backed up just now";
+  if (elapsed < HOUR_MS) return `Backed up ${Math.floor(elapsed / MINUTE_MS)}m ago`;
+  if (elapsed < DAY_MS) return `Backed up ${Math.floor(elapsed / HOUR_MS)}h ago`;
+  const days = Math.floor(elapsed / DAY_MS);
+  if (days === 1) return "Backed up yesterday";
+  if (days < 14) return `Backed up ${days} days ago`;
+  return `Backed up ${new Date(lastExportAt).toLocaleDateString()}`;
+}
+
+function getBackupStatus(entries: VaultEntry[], lastExportAt: number | null, now: number) {
+  if (entries.length === 0) {
+    return { needsBackup: false, title: "", description: "" };
+  }
+  if (lastExportAt === null) {
+    return {
+      needsBackup: true,
+      title: "Vault not backed up yet",
+      description:
+        "Your passwords are stored only on this device. Export an encrypted backup so you never lose access.",
+    };
+  }
+  const hasUnsavedChanges = entries.some((entry) => entry.updatedAt > lastExportAt);
+  if (hasUnsavedChanges) {
+    return {
+      needsBackup: true,
+      title: "New changes since last backup",
+      description:
+        "You added or updated entries after your last export. Save an updated encrypted backup.",
+    };
+  }
+  if (now - lastExportAt >= BACKUP_STALE_MS) {
+    return {
+      needsBackup: true,
+      title: "Time for a fresh backup",
+      description: "It has been over a week since your last encrypted backup export.",
+    };
+  }
+  return { needsBackup: false, title: "", description: "" };
+}
+
 export function Vault() {
-  const { data, lock, exportVault } = useVault();
+  const {
+    data,
+    lock,
+    exportVault,
+    lastExportAt,
+    backupReminderSnoozedUntil,
+    recordExport,
+    snoozeBackupReminder,
+  } = useVault();
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), MINUTE_MS);
+    return () => window.clearInterval(id);
+  }, []);
   const [q, setQ] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("updated");
@@ -80,6 +143,18 @@ export function Vault() {
     }
   };
 
+  const lastExportLabel = useMemo(
+    () => formatLastExport(lastExportAt, now),
+    [lastExportAt, now],
+  );
+  const backupStatus = useMemo(
+    () => getBackupStatus(data.entries, lastExportAt, now),
+    [data.entries, lastExportAt, now],
+  );
+  const showBackupReminder =
+    backupStatus.needsBackup &&
+    (backupReminderSnoozedUntil === null || now >= backupReminderSnoozedUntil);
+
   const onExport = async () => {
     const json = exportVault();
     if (!json) return;
@@ -87,11 +162,18 @@ export function Vault() {
     try {
       const res = await saveBackupFile(filename, json);
       if (res.saved) {
+        recordExport();
+        setNow(Date.now());
         toast.success(res.filename ? `Backup saved as ${res.filename}` : "Encrypted backup saved");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not export backup");
     }
+  };
+
+  const onSnoozeReminder = () => {
+    snoozeBackupReminder();
+    setNow(Date.now());
   };
 
   return (
@@ -119,7 +201,10 @@ export function Vault() {
               <h1 className="text-lg font-semibold tracking-tight">Safebox</h1>
               <p className="truncate text-xs text-muted-foreground">
                 {data.entries.length}{" "}
-                {data.entries.length === 1 ? "entry" : "entries"} · encrypted locally
+                {data.entries.length === 1 ? "entry" : "entries"} ·{" "}
+                <span className={backupStatus.needsBackup ? "text-amber-400" : undefined}>
+                  {lastExportLabel}
+                </span>
               </p>
             </div>
           </div>
@@ -134,14 +219,32 @@ export function Vault() {
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon">
+                <Button variant="outline" size="icon" className="relative">
                   <Settings className="h-4 w-4" />
+                  {backupStatus.needsBackup && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-amber-400"
+                    />
+                  )}
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel>Vault</DropdownMenuLabel>
                 <DropdownMenuItem onClick={onExport}>
-                  <Download className="mr-2 h-4 w-4" /> Export backup
+                  <Download className="mr-2 h-4 w-4 shrink-0" />
+                  <div className="flex flex-col leading-tight">
+                    <span>Export backup</span>
+                    <span
+                      className={
+                        backupStatus.needsBackup
+                          ? "text-[11px] text-amber-400"
+                          : "text-[11px] text-muted-foreground"
+                      }
+                    >
+                      {lastExportLabel}
+                    </span>
+                  </div>
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setShowAudit(true)}>
                   <ScrollText className="mr-2 h-4 w-4" /> Audit log
@@ -166,6 +269,38 @@ export function Vault() {
             </Button>
           </div>
         </header>
+
+        {/* Backup reminder */}
+        {showBackupReminder && (
+          <div
+            role="status"
+            className="mb-5 flex flex-col gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-sm sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <div className="min-w-0">
+                <p className="font-medium text-foreground">{backupStatus.title}</p>
+                <p className="text-xs text-muted-foreground">{backupStatus.description}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+              <Button size="sm" variant="secondary" onClick={onExport}>
+                <Download className="mr-1.5 h-3.5 w-3.5" />
+                Export now
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                onClick={onSnoozeReminder}
+                title="Remind me tomorrow"
+                aria-label="Dismiss backup reminder"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Search + sort */}
         <div className="mb-4 flex flex-col gap-3 sm:flex-row">
