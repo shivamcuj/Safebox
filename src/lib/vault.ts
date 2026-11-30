@@ -83,6 +83,7 @@ interface VaultState {
   audit: AuditEvent[];
   refresh: () => void;
   createVault: (masterPassword: string) => Promise<void>;
+  startNewVault: (masterPassword: string) => Promise<void>;
   unlock: (masterPassword: string) => Promise<boolean>;
   lock: () => void;
   persist: () => Promise<void>;
@@ -110,6 +111,13 @@ export const useVault = create<VaultState>((set, get) => ({
     saveBlob(blob);
     pushAudit({ type: "vault_created" });
     set({ initialized: true, unlocked: true, key, salt, data, audit: loadAudit() });
+  },
+  startNewVault: async (pw) => {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(AUDIT_KEY);
+    }
+    await get().createVault(pw);
   },
   unlock: async (pw) => {
     const blob = loadBlob();
