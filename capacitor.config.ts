@@ -18,6 +18,10 @@ const config: CapacitorConfig = {
       launchAutoHide: true,
       backgroundColor: "#09090b",
     },
+    SystemBars: {
+      insetsHandling: "css",
+      style: "DARK",
+    },
   },
 };
 

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useVault } from "@/lib/vault";
+import { isAndroidNative } from "@/lib/native";
 import { HowToUseDialog } from "./HowToUseDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,11 @@ export function UnlockScreen() {
   const [mode, setMode] = useState<"main" | "import">("main");
   const [importJson, setImportJson] = useState("");
   const [showHelp, setShowHelp] = useState(false);
+  const [isNative, setIsNative] = useState(false);
+
+  useEffect(() => {
+    setIsNative(isAndroidNative());
+  }, []);
 
   const strength = passwordStrength(pw);
 
@@ -67,19 +73,28 @@ export function UnlockScreen() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-background">
+    <div
+      className="relative flex min-h-screen flex-col overflow-hidden bg-background"
+      style={{
+        paddingTop: "var(--safe-top)",
+        paddingBottom: "var(--safe-bottom)",
+        paddingLeft: "var(--safe-left)",
+        paddingRight: "var(--safe-right)",
+      }}
+    >
       <div
         className="pointer-events-none absolute inset-0"
         style={{ background: "var(--gradient-vault)" }}
       />
       <button
         onClick={() => setShowHelp(true)}
-        className="absolute top-4 right-4 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground z-10"
+        style={{ top: "calc(1rem + var(--safe-top))", right: "calc(1rem + var(--safe-right))" }}
+        className="absolute flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground z-10"
         title="How to use Safebox"
       >
         <CircleHelp className="h-5 w-5" />
       </button>
-      <div className="relative mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
+      <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 py-12">
         <div className="mb-10 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/15 ring-1 ring-primary/30">
             <ShieldCheck className="h-5 w-5 text-primary" />
@@ -175,7 +190,7 @@ export function UnlockScreen() {
                 <Label>Backup file</Label>
                 <Input
                   type="file"
-                  accept=".json,application/json"
+                  accept={isNative ? undefined : ".json,application/json"}
                   className="mt-1.5"
                   onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])}
                 />

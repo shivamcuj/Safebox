@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { nanoid } from "nanoid";
+import { copySensitiveText } from "./native";
 import {
   decryptJSON,
   deriveKey,
@@ -164,6 +165,7 @@ export const useVault = create<VaultState>((set, get) => ({
     const blob = loadBlob();
     if (!blob) return "";
     pushAudit({ type: "vault_exported" });
+    set({ audit: loadAudit() });
     return JSON.stringify(blob, null, 2);
   },
   importVault: async (json, pw) => {
@@ -222,12 +224,6 @@ export const useVault = create<VaultState>((set, get) => ({
   },
 }));
 
-// Clipboard helper with auto-clear
-let clipTimer: ReturnType<typeof setTimeout> | null = null;
 export async function copyWithAutoClear(text: string, seconds = 20): Promise<void> {
-  await navigator.clipboard.writeText(text);
-  if (clipTimer) clearTimeout(clipTimer);
-  clipTimer = setTimeout(() => {
-    navigator.clipboard.writeText("").catch(() => undefined);
-  }, seconds * 1000);
+  await copySensitiveText(text, seconds);
 }

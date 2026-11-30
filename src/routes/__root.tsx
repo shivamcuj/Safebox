@@ -110,6 +110,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function RootShell({ children }: { children: React.ReactNode }) {
+  if (typeof window !== "undefined" && window.__SAFEBOX_SPA__) {
+    return <>{children}</>;
+  }
+
   return (
     <html lang="en">
       <head>
@@ -121,7 +125,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})});}",
+              "if('serviceWorker' in navigator && !window.Capacitor && !window.androidBridge){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})});}",
           }}
         />
       </body>

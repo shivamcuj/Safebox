@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useVault, copyWithAutoClear, type VaultEntry } from "@/lib/vault";
+import { saveBackupFile } from "@/lib/native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -71,25 +72,38 @@ export function Vault() {
   }, [data.entries, q, tag, sort]);
 
   const onCopy = async (label: string, text: string) => {
-    await copyWithAutoClear(text, 20);
-    toast.success(`${label} copied — clears in 20s`);
+    try {
+      await copyWithAutoClear(text, 20);
+      toast.success(`${label} copied — clears in 20s`);
+    } catch {
+      toast.error(`Could not copy ${label.toLowerCase()}`);
+    }
   };
 
-  const onExport = () => {
+  const onExport = async () => {
     const json = exportVault();
     if (!json) return;
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `safebox-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Encrypted backup downloaded");
+    const filename = `safebox-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    try {
+      const saved = await saveBackupFile(filename, json);
+      if (saved) {
+        toast.success("Encrypted backup saved");
+      }
+    } catch {
+      toast.error("Could not export backup");
+    }
   };
 
   return (
-    <div className="relative min-h-screen bg-background">
+    <div
+      className="relative min-h-screen bg-background"
+      style={{
+        paddingTop: "var(--safe-top)",
+        paddingBottom: "var(--safe-bottom)",
+        paddingLeft: "var(--safe-left)",
+        paddingRight: "var(--safe-right)",
+      }}
+    >
       <div
         className="pointer-events-none fixed inset-0"
         style={{ background: "var(--gradient-vault)" }}
